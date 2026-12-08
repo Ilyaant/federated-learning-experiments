@@ -1,0 +1,101 @@
+# Конфигурация генерации датасета фрагментов (64x) и потоковой выгрузки по SFTP.
+#
+# Базовый датасет: 654 изображения 2272x1704 (train: 455, val: 96, test: 103).
+# Нарезка 224x224 с перекрытием 0.5 даёт 300 базовых фрагментов на кадр (196 200 всего).
+# Каскад из 5 аугментаций кратно увеличивает выборку:
+#   clean (1x) -> +rot90 {90,180,270} (4x) -> +hflip (8x) -> +vflip (16x)
+#   -> +illumination_gradient (32x) -> +gaussian_noise (64x)
+# Итого: 19 200 фрагментов на кадр (~600 MiB PNG) и 12 556 800 фрагментов всего (~382 GiB PNG).
+
+seed: 42
+
+dataset:
+  source_root: data/dataset2_exp_prepared_flatfield_filesplit
+  splits:
+    - train
+    - val
+    - test
+  grayscale: true
+  # true  -> {split}/{class}/{image_stem}/p000_x0000_y0000__clean.png
+  #          (в одной папке ровно 19 200 файлов вместо ~2 млн; полностью совместимо
+  #          с torchvision ImageFolder и src/datasets/preprocessing.py:load_split)
+  # false -> {split}/{class}/{image_stem}__p000_x0000_y0000__clean.png
+  subdir_per_image: true
+  # Сжатие PNG без потерь (1 — быстрое сжатие, как в src/datasets/preprocessing.py; 0..9).
+  png_compress_level: 1
+
+patches:
+  size: 224
+  # Перекрытие 50% применяется ко всем выборкам (train, val, test).
+  overlap: 0.5
+  # Масштабирование полного кадра перед нарезкой (1.0 — исходный масштаб, как в FL-эксперименте).
+  downscale: 1.0
+  pad_mode: reflect
+  # Случайный сдвиг узлов сетки [-stride//2, +stride//2] = [-56, +56] ТОЛЬКО на train.
+  # На val и test всегда используются точные координаты регулярной сетки.
+  train_grid_jitter: true
+
+augmentations:
+  # 1. Поворот кратно 90°:
+  #    all_4    — 0°, 90°, 180°, 270° (x4)
+  #    plus_90  — 0° и +90° (x2)
+  #    random_1 — 0° и один случайный угол из {90°, 180°, 270°} (x2)
+  #    none     — выключено (x1)
+  rot90_mode: all_4
+  # 2. Горизонтальное отражение (x2)
+  hflip: true
+  # 3. Вертикальное отражение (x2)
+  vflip: true
+  # 4. Линейный градиент освещённости (x2; в эксперименте max_strength: 0.02)
+  illumination_gradient:
+    enabled: true
+    max_strength: 0.02
+  # 5. Аддитивный гауссов шум (x2; в эксперименте std: 0.01)
+  gaussian_noise:
+    enabled: true
+    std: 0.01
+    # federated — шум std=0.01 применяется в нормализованном пространстве [-1, 1],
+    #             как в ветке texture-federated-experiment (main.py: AddGaussianNoise).
+    # unit      — шум std=0.01 применяется в пространстве яркости [0, 1].
+    space: federated
+
+chunking:
+  # Временная локальная папка для одного/двух активных чанков (удаляется сразу после выгрузки).
+  # Если доступно достаточно RAM, можно указать /dev/shm/patch_dataset_staging, чтобы не нагружать диск.
+  staging_dir: /tmp/patch_dataset_staging
+  # Сколько исходных изображений обрабатывать в одном чанке:
+  # 4 изображения = 76 800 PNG (~2.4 GiB на диске).
+  images_per_chunk: 4
+  # Минимальный запас свободного места в staging_dir (GiB), ниже которого генерация остановится.
+  min_free_gib: 8.0
+  # Число CPU-процессов для параллельной генерации PNG внутри чанка.
+  cpu_workers: 12
+  # 0 — строго последовательно: сгенерировать чанк -> отправить по SFTP -> удалить чанк (минимум места ~2.4 GiB).
+  # 1 — конвейер: пока чанк k отправляется по SFTP, на CPU готовится чанк k+1 (до ~4.8 GiB на диске).
+  prefetch_chunks: 1
+  # Файл чекпоинта прогресса: при обрыве связи или перезапуске уже отправленные кадры пропускаются.
+  state_file: logs/patch_dataset_sftp_state.json
+
+sftp:
+  enabled: true
+  host: ""
+  port: 22
+  user: ""
+  # Корневая папка датасета на удалённом сервере (внутри создадутся train/, val/, test/).
+  remote_root: "/data/dataset2_exp_patches_64x"
+  # Путь к SSH-ключу (null = стандартный ключ ~/.ssh или ssh-agent).
+  # Для парольной аутентификации задайте переменную окружения SFTP_PASSWORD.
+  identity_file: null
+  ssh_config: null
+  strict_host_key_checking: accept-new
+  # Число параллельных SFTP-соединений для ускорения заливки мелких PNG-файлов.
+  workers: 8
+  # Размер буфера чтения/записи SFTP (-B) и глубина конвейера запросов (-R).
+  buffer_size: 262144
+  num_requests: 256
+  # Сжатие SSH-трафика (-C): для PNG выключено, т.к. файлы уже сжаты.
+  compression: false
+  cipher: null
+  connect_timeout_sec: 30
+  retries: 5
+  retry_backoff_sec: 5.0
