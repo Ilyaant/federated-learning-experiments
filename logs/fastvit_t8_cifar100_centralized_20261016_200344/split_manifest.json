@@ -1,0 +1,23 @@
+{
+  "dataset": "cifar100",
+  "group_by": "none",
+  "regroup": false,
+  "split_seed": 42,
+  "train_ratio": 0.7,
+  "val_ratio": 0.15,
+  "test_ratio": 0.15,
+  "counts": {
+    "train": {
+      "images": 42500,
+      "groups": null
+    },
+    "val": {
+      "images": 7500,
+      "groups": null
+    },
+    "test": {
+      "images": 10000,
+      "groups": null
+    }
+  }
+}
