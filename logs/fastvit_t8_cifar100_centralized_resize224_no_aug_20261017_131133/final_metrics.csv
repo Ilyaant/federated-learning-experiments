@@ -1,0 +1,7 @@
+checkpoint,split,level,n,loss,accuracy,precision,recall,f1
+model_best.pt,train,patch,42500,0.787061,0.999835,0.999836,0.999835,0.999835
+model_best.pt,train,image,42500,,0.999835,0.999836,0.999835,0.999835
+model_best.pt,val,patch,7500,1.263566,0.855200,0.856543,0.855200,0.854941
+model_best.pt,val,image,7500,,0.855200,0.856543,0.855200,0.854941
+model_best.pt,test,patch,10000,1.321626,0.838400,0.840287,0.838400,0.838385
+model_best.pt,test,image,10000,,0.838400,0.840287,0.838400,0.838385

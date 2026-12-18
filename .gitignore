@@ -1,3 +1,4 @@
 data/
-models/
+/models/
 __pycache__/
+*.pt
